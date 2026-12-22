@@ -50,6 +50,20 @@ if [ "$MODE" = "2" ]; then
     fi
 fi
 
+read -r -p "Share /srv/share via Samba? [y/N]: " DO_SAMBA
+DO_SAMBA="${DO_SAMBA:-N}"
+SHARE_NAME="share"
+READ_ONLY="no"
+GUEST_OK="yes"
+if [[ "$DO_SAMBA" =~ ^[Yy]$ ]]; then
+    read -r -p "Share name [share]: " SHARE_NAME
+    SHARE_NAME="${SHARE_NAME:-share}"
+    read -r -p "Read only? [y/N]: " RO_IN
+    [[ "${RO_IN:-N}" =~ ^[Yy]$ ]] && READ_ONLY="yes" || READ_ONLY="no"
+    read -r -p "Guest ok? [Y/n]: " GO_IN
+    [[ "${GO_IN:-Y}" =~ ^[Yy]$ ]] && GUEST_OK="yes" || GUEST_OK="no"
+fi
+
 echo ""
 echo "--- [DC01] ---"
 if [ "$MODE" = "1" ]; then
@@ -117,6 +131,28 @@ else
     fi
 fi
 
+if [[ "$DO_SAMBA" =~ ^[Yy]$ ]]; then
+    SMB_CONF="/etc/samba/smb.conf"
+    if grep -Eq "^\[${SHARE_NAME}\]$" "$SMB_CONF" 2>/dev/null; then
+        echo "[SKIP] [${SHARE_NAME}] exists in $SMB_CONF"
+    else
+        echo "append [${SHARE_NAME}] -> $SMB_CONF"
+        sudo tee -a "$SMB_CONF" >/dev/null <<EOF
+
+[${SHARE_NAME}]
+   comment = Thu muc chia se chung cho GV va SV
+   path = /srv/share
+   read only = ${READ_ONLY}
+   browsable = yes
+   guest ok = ${GUEST_OK}
+   create mask = 0775
+   directory mask = 0775
+EOF
+    fi
+    echo "sudo systemctl restart samba-ad-dc"
+    sudo systemctl restart samba-ad-dc
+fi
+
 echo ""
 echo "--- [CHECK - DC01] ---"
 if [ "$MODE" = "1" ]; then
@@ -127,3 +163,19 @@ echo "ls -ld /srv/share /srv/share/${GV_DIR} /srv/share/${SV_DIR}"
 ls -ld /srv/share "/srv/share/${GV_DIR}" "/srv/share/${SV_DIR}"
 echo "ls -l /srv/share/${GV_DIR}/gv.txt /srv/share/${SV_DIR}/sv.txt"
 ls -l "/srv/share/${GV_DIR}/gv.txt" "/srv/share/${SV_DIR}/sv.txt"
+if [[ "$DO_SAMBA" =~ ^[Yy]$ ]]; then
+    echo "systemctl is-active samba-ad-dc"
+    systemctl is-active samba-ad-dc
+    echo "grep -A 7 '^\\[${SHARE_NAME}\\]' /etc/samba/smb.conf"
+    grep -A 7 "^\[${SHARE_NAME}\]" /etc/samba/smb.conf || true
+
+    echo ""
+    echo "--- [CLIENT2] ---"
+    echo "sudo mkdir -p /mnt/${SHARE_NAME}"
+    echo "sudo mount //10.0.0.2/${SHARE_NAME} /mnt/${SHARE_NAME} -o user=administrator,pass=Dhcnhn1"
+
+    echo ""
+    echo "--- [CHECK - CLIENT2] ---"
+    echo "ls -la /mnt/${SHARE_NAME}"
+    echo "df -h | grep ${SHARE_NAME}"
+fi
