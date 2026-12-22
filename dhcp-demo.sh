@@ -13,10 +13,10 @@ to_seconds() {
         local num="${BASH_REMATCH[1]}"
         local unit="${BASH_REMATCH[3],,}"
         case "$unit" in
-            ""|s) awk "BEGIN { printf \"%d\", $num }" ;;
-            m)    awk "BEGIN { printf \"%d\", $num * 60 }" ;;
-            h)    awk "BEGIN { printf \"%d\", $num * 3600 }" ;;
-            d)    awk "BEGIN { printf \"%d\", $num * 86400 }" ;;
+            ""|s) LC_ALL=C awk "BEGIN { printf \"%.0f\", $num }" ;;
+            m)    LC_ALL=C awk "BEGIN { printf \"%.0f\", $num * 60 }" ;;
+            h)    LC_ALL=C awk "BEGIN { printf \"%.0f\", $num * 3600 }" ;;
+            d)    LC_ALL=C awk "BEGIN { printf \"%.0f\", $num * 86400 }" ;;
         esac
     else
         echo ""
@@ -32,11 +32,12 @@ IFACE="${IFACE:-ens33}"
 
 read -r -p "Default lease (ex 900, 15m, 5m) [900]: " DEF_IN
 DEF_LEASE="$(to_seconds "${DEF_IN:-900}")"
-[ -n "$DEF_LEASE" ] || { echo "[ERR] invalid default lease"; exit 1; }
+[[ "$DEF_LEASE" =~ ^[1-9][0-9]*$ ]] || { echo "[ERR] invalid default lease"; exit 1; }
 
 read -r -p "Max lease (ex 95040, 1.1d, 1.5d) [95040]: " MAX_IN
 MAX_LEASE="$(to_seconds "${MAX_IN:-95040}")"
-[ -n "$MAX_LEASE" ] || { echo "[ERR] invalid max lease"; exit 1; }
+[[ "$MAX_LEASE" =~ ^[1-9][0-9]*$ ]] || { echo "[ERR] invalid max lease"; exit 1; }
+(( MAX_LEASE >= DEF_LEASE )) || { echo "[ERR] max lease ($MAX_LEASE) < default lease ($DEF_LEASE)"; exit 1; }
 
 read -r -p "Range start [10.0.0.100]: " RANGE_START
 RANGE_START="${RANGE_START:-10.0.0.100}"

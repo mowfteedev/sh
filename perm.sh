@@ -58,6 +58,7 @@ GUEST_OK="yes"
 if [[ "$DO_SAMBA" =~ ^[Yy]$ ]]; then
     read -r -p "Share name [share]: " SHARE_NAME
     SHARE_NAME="${SHARE_NAME:-share}"
+    [[ "$SHARE_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "[ERR] invalid share name: $SHARE_NAME"; exit 1; }
     read -r -p "Read only? [y/N]: " RO_IN
     [[ "${RO_IN:-N}" =~ ^[Yy]$ ]] && READ_ONLY="yes" || READ_ONLY="no"
     read -r -p "Guest ok? [Y/n]: " GO_IN
@@ -68,8 +69,8 @@ echo ""
 echo "--- [DC01] ---"
 if [ "$MODE" = "1" ]; then
     for grp in gv sv; do
-        if getent group "$grp" >/dev/null 2>&1; then
-            echo "[SKIP] group $grp"
+        if grep -q "^${grp}:" /etc/group 2>/dev/null; then
+            echo "[SKIP] local group $grp"
         else
             echo "sudo addgroup $grp"
             sudo addgroup "$grp"
@@ -84,8 +85,8 @@ if [ "$MODE" = "1" ]; then
     )
     for entry in "${LOCAL_USERS[@]}"; do
         IFS=':' read -r u g p <<< "$entry"
-        if id "$u" >/dev/null 2>&1; then
-            echo "[SKIP] user $u"
+        if grep -q "^${u}:" /etc/passwd 2>/dev/null; then
+            echo "[SKIP] local user $u"
         else
             echo "sudo adduser --disabled-password --gecos \"\" --ingroup $g $u"
             sudo adduser --disabled-password --gecos "" --ingroup "$g" "$u"
@@ -122,18 +123,18 @@ else
         echo "sudo chmod -R $M_SV /srv/share/${SV_DIR}"
         sudo chmod -R "$M_SV" "/srv/share/${SV_DIR}"
     else
-        echo "sudo chmod $M_SV /srv/share/${SV_DIR}"
-        sudo chmod "$M_SV" "/srv/share/${SV_DIR}"
         if [ -n "$M_SVTXT" ]; then
             echo "sudo chmod $M_SVTXT /srv/share/${SV_DIR}/sv.txt"
             sudo chmod "$M_SVTXT" "/srv/share/${SV_DIR}/sv.txt"
         fi
+        echo "sudo chmod $M_SV /srv/share/${SV_DIR}"
+        sudo chmod "$M_SV" "/srv/share/${SV_DIR}"
     fi
 fi
 
 if [[ "$DO_SAMBA" =~ ^[Yy]$ ]]; then
     SMB_CONF="/etc/samba/smb.conf"
-    if grep -Eq "^\[${SHARE_NAME}\]$" "$SMB_CONF" 2>/dev/null; then
+    if sudo test -f "$SMB_CONF" && sudo cat "$SMB_CONF" | tr -d '\r' | awk -v s="[${SHARE_NAME}]" '{ gsub(/[[:space:]]+$/, ""); if ($0 == s) f=1 } END { exit(f ? 0 : 1) }'; then
         echo "[SKIP] [${SHARE_NAME}] exists in $SMB_CONF"
     else
         echo "append [${SHARE_NAME}] -> $SMB_CONF"
@@ -156,18 +157,20 @@ fi
 echo ""
 echo "--- [CHECK - DC01] ---"
 if [ "$MODE" = "1" ]; then
-    echo "getent group gv sv"
-    getent group gv sv
+    echo "grep -E '^(gv|sv):' /etc/group"
+    grep -E '^(gv|sv):' /etc/group || true
+    echo "grep -E '^(gv1|gv2|sv1|sv2):' /etc/passwd"
+    grep -E '^(gv1|gv2|sv1|sv2):' /etc/passwd || true
 fi
-echo "ls -ld /srv/share /srv/share/${GV_DIR} /srv/share/${SV_DIR}"
-ls -ld /srv/share "/srv/share/${GV_DIR}" "/srv/share/${SV_DIR}"
-echo "ls -l /srv/share/${GV_DIR}/gv.txt /srv/share/${SV_DIR}/sv.txt"
-ls -l "/srv/share/${GV_DIR}/gv.txt" "/srv/share/${SV_DIR}/sv.txt"
+echo "sudo ls -ld /srv/share /srv/share/${GV_DIR} /srv/share/${SV_DIR}"
+sudo ls -ld /srv/share "/srv/share/${GV_DIR}" "/srv/share/${SV_DIR}"
+echo "sudo ls -l /srv/share/${GV_DIR}/gv.txt /srv/share/${SV_DIR}/sv.txt"
+sudo ls -l "/srv/share/${GV_DIR}/gv.txt" "/srv/share/${SV_DIR}/sv.txt"
 if [[ "$DO_SAMBA" =~ ^[Yy]$ ]]; then
     echo "systemctl is-active samba-ad-dc"
     systemctl is-active samba-ad-dc
-    echo "grep -A 7 '^\\[${SHARE_NAME}\\]' /etc/samba/smb.conf"
-    grep -A 7 "^\[${SHARE_NAME}\]" /etc/samba/smb.conf || true
+    echo "sudo grep -A 7 '^\\[${SHARE_NAME}\\]' /etc/samba/smb.conf"
+    sudo cat /etc/samba/smb.conf | awk -v s="[${SHARE_NAME}]" '{ gsub(/\r/, ""); t=$0; gsub(/[[:space:]]+$/, "", t); if (t==s) f=1 } f { print; if (++n >= 8) exit }' || true
 
     echo ""
     echo "--- [CLIENT2] ---"

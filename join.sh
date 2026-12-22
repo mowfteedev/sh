@@ -15,11 +15,11 @@ systemctl is-active --quiet samba-ad-dc 2>/dev/null || { echo "[ERR] inactive: s
 
 echo ""
 echo "--- [DC01] ---"
-existing_users="$(sudo samba-tool user list 2>/dev/null)"
+existing_users="$(sudo samba-tool user list | tr -d '\r')"
 for entry in "${USERS[@]}"; do
     user="${entry%%:*}"
     pass="${entry#*:}"
-    if echo "$existing_users" | grep -qx "$user"; then
+    if echo "$existing_users" | grep -qxF "$user"; then
         echo "[SKIP] user $user"
     else
         echo "sudo samba-tool user create $user ***"
@@ -27,9 +27,9 @@ for entry in "${USERS[@]}"; do
     fi
 done
 
-existing_groups="$(sudo samba-tool group list 2>/dev/null)"
+existing_groups="$(sudo samba-tool group list | tr -d '\r')"
 for grp in gv sv; do
-    if echo "$existing_groups" | grep -qx "$grp"; then
+    if echo "$existing_groups" | grep -qxF "$grp"; then
         echo "[SKIP] group $grp"
     else
         echo "sudo samba-tool group add $grp"
@@ -37,9 +37,9 @@ for grp in gv sv; do
     fi
 done
 
-gv_members="$(sudo samba-tool group listmembers gv 2>/dev/null || true)"
+gv_members="$(sudo samba-tool group listmembers gv 2>/dev/null | tr -d '\r' || true)"
 for u in gv1 gv2; do
-    if echo "$gv_members" | grep -qx "$u"; then
+    if echo "$gv_members" | grep -qxF "$u"; then
         echo "[SKIP] gv <- $u"
     else
         echo "sudo samba-tool group addmembers gv $u"
@@ -47,9 +47,9 @@ for u in gv1 gv2; do
     fi
 done
 
-sv_members="$(sudo samba-tool group listmembers sv 2>/dev/null || true)"
+sv_members="$(sudo samba-tool group listmembers sv 2>/dev/null | tr -d '\r' || true)"
 for u in sv1 sv2; do
-    if echo "$sv_members" | grep -qx "$u"; then
+    if echo "$sv_members" | grep -qxF "$u"; then
         echo "[SKIP] sv <- $u"
     else
         echo "sudo samba-tool group addmembers sv $u"

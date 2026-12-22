@@ -3,7 +3,6 @@ set -euo pipefail
 
 DC_SERVER="dc01.dhcnhn.com"
 ADMIN_USER="administrator"
-REV_ZONE="10.in-addr.arpa"
 
 echo "[DRY] dns (DC01)"
 read -r -p "Number of records [3]: " COUNT
@@ -35,20 +34,26 @@ for (( i=0; i<COUNT; i++ )); do
     ip="${IPS[$i]}"
     echo "sudo samba-tool dns zonecreate $DC_SERVER $z -U $ADMIN_USER"
     echo "sudo samba-tool dns add $DC_SERVER $z $r A $ip -U $ADMIN_USER"
-    if [ "$r" = "www" ]; then
+    if [ "${r,,}" = "www" ]; then
         echo "sudo samba-tool dns add $DC_SERVER $z @ A $ip -U $ADMIN_USER"
     fi
 done
-echo "sudo samba-tool dns zonecreate $DC_SERVER $REV_ZONE -U $ADMIN_USER"
+
+REV_ZONES=()
 for (( i=0; i<COUNT; i++ )); do
     z="${ZONES[$i]}"
     r="${RECORDS[$i]}"
     ip="${IPS[$i]}"
     IFS='.' read -r o1 o2 o3 o4 <<< "$ip"
-    ptr_name="${o4}.${o3}.${o2}"
+    rev_zone="$((10#$o1)).in-addr.arpa"
+    ptr_name="$((10#$o4)).$((10#$o3)).$((10#$o2))"
     fqdn="${r}.${z}"
     [ "$r" = "@" ] && fqdn="$z"
-    echo "sudo samba-tool dns add $DC_SERVER $REV_ZONE $ptr_name PTR $fqdn -U $ADMIN_USER"
+    if [[ " ${REV_ZONES[*]+"${REV_ZONES[*]}"} " != *" $rev_zone "* ]]; then
+        REV_ZONES+=("$rev_zone")
+        echo "sudo samba-tool dns zonecreate $DC_SERVER $rev_zone -U $ADMIN_USER"
+    fi
+    echo "sudo samba-tool dns add $DC_SERVER $rev_zone $ptr_name PTR $fqdn -U $ADMIN_USER"
 done
 
 echo ""
@@ -56,7 +61,9 @@ echo "--- [CHECK - DC01] ---"
 for z in "${ZONES[@]}"; do
     echo "sudo samba-tool dns query $DC_SERVER $z @ ALL -U $ADMIN_USER"
 done
-echo "sudo samba-tool dns query $DC_SERVER $REV_ZONE @ ALL -U $ADMIN_USER"
+for rz in "${REV_ZONES[@]}"; do
+    echo "sudo samba-tool dns query $DC_SERVER $rz @ ALL -U $ADMIN_USER"
+done
 for (( i=0; i<COUNT; i++ )); do
     fqdn="${RECORDS[$i]}.${ZONES[$i]}"
     [ "${RECORDS[$i]}" = "@" ] && fqdn="${ZONES[$i]}"

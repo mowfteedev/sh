@@ -13,10 +13,10 @@ to_seconds() {
         local num="${BASH_REMATCH[1]}"
         local unit="${BASH_REMATCH[3],,}"
         case "$unit" in
-            ""|s) awk "BEGIN { printf \"%d\", $num }" ;;
-            m)    awk "BEGIN { printf \"%d\", $num * 60 }" ;;
-            h)    awk "BEGIN { printf \"%d\", $num * 3600 }" ;;
-            d)    awk "BEGIN { printf \"%d\", $num * 86400 }" ;;
+            ""|s) LC_ALL=C awk "BEGIN { printf \"%.0f\", $num }" ;;
+            m)    LC_ALL=C awk "BEGIN { printf \"%.0f\", $num * 60 }" ;;
+            h)    LC_ALL=C awk "BEGIN { printf \"%.0f\", $num * 3600 }" ;;
+            d)    LC_ALL=C awk "BEGIN { printf \"%.0f\", $num * 86400 }" ;;
         esac
     else
         echo ""
@@ -28,8 +28,13 @@ valid_ip() {
     [[ "$ip" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
     IFS='.' read -r o1 o2 o3 o4 <<< "$ip"
     for o in "$o1" "$o2" "$o3" "$o4"; do
-        (( o >= 0 && o <= 255 )) || return 1
+        (( 10#$o >= 0 && 10#$o <= 255 )) || return 1
     done
+}
+
+ip_to_int() {
+    IFS='.' read -r o1 o2 o3 o4 <<< "$1"
+    echo $(( (10#$o1 << 24) + (10#$o2 << 16) + (10#$o3 << 8) + 10#$o4 ))
 }
 
 valid_mac() {
@@ -43,11 +48,12 @@ ip link show "$IFACE" >/dev/null 2>&1 || { echo "[ERR] invalid iface: $IFACE"; e
 
 read -r -p "Default lease (ex 900, 15m, 5m) [900]: " DEF_IN
 DEF_LEASE="$(to_seconds "${DEF_IN:-900}")"
-[ -n "$DEF_LEASE" ] || { echo "[ERR] invalid default lease"; exit 1; }
+[[ "$DEF_LEASE" =~ ^[1-9][0-9]*$ ]] || { echo "[ERR] invalid default lease"; exit 1; }
 
 read -r -p "Max lease (ex 95040, 1.1d, 1.5d) [95040]: " MAX_IN
 MAX_LEASE="$(to_seconds "${MAX_IN:-95040}")"
-[ -n "$MAX_LEASE" ] || { echo "[ERR] invalid max lease"; exit 1; }
+[[ "$MAX_LEASE" =~ ^[1-9][0-9]*$ ]] || { echo "[ERR] invalid max lease"; exit 1; }
+(( MAX_LEASE >= DEF_LEASE )) || { echo "[ERR] max lease ($MAX_LEASE) < default lease ($DEF_LEASE)"; exit 1; }
 
 read -r -p "Range start [10.0.0.100]: " RANGE_START
 RANGE_START="${RANGE_START:-10.0.0.100}"
@@ -56,6 +62,9 @@ valid_ip "$RANGE_START" || { echo "[ERR] invalid IP: $RANGE_START"; exit 1; }
 read -r -p "Range end [10.0.0.200]: " RANGE_END
 RANGE_END="${RANGE_END:-10.0.0.200}"
 valid_ip "$RANGE_END" || { echo "[ERR] invalid IP: $RANGE_END"; exit 1; }
+
+(( $(ip_to_int "$RANGE_START") <= $(ip_to_int "$RANGE_END") )) || { echo "[ERR] range start > range end"; exit 1; }
+[[ "${RANGE_START%%.*}" = "10" && "${RANGE_END%%.*}" = "10" ]] || { echo "[ERR] range must be inside 10.0.0.0/8"; exit 1; }
 
 read -r -p "Fixed MAC (Enter to skip): " FIXED_MAC
 FIXED_IP=""
@@ -68,6 +77,10 @@ fi
 read -r -p "Deny MAC (Enter to skip): " DENY_MAC
 if [ -n "$DENY_MAC" ]; then
     valid_mac "$DENY_MAC" || { echo "[ERR] invalid MAC: $DENY_MAC"; exit 1; }
+    if [ -n "$FIXED_MAC" ] && [ "${DENY_MAC,,}" = "${FIXED_MAC,,}" ]; then
+        echo "[ERR] Deny MAC equals Fixed MAC: $DENY_MAC"
+        exit 1
+    fi
 fi
 
 echo ""

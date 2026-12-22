@@ -19,20 +19,31 @@ else
     exit 1
 fi
 
+valid_octal() {
+    [[ "$1" =~ ^[0-7]{3}$ ]]
+}
+
 if [ "$MODE" = "2" ]; then
     read -r -p "chmod /srv/share [765]: " M_SHARE
     M_SHARE="${M_SHARE:-765}"
+    valid_octal "$M_SHARE" || { echo "[ERR] invalid octal: $M_SHARE"; exit 1; }
     read -r -p "chmod /srv/share/${GV_DIR} [750]: " M_GV
     M_GV="${M_GV:-750}"
+    valid_octal "$M_GV" || { echo "[ERR] invalid octal: $M_GV"; exit 1; }
     read -r -p "chmod /srv/share/${GV_DIR}/gv.txt [755]: " M_GVTXT
     M_GVTXT="${M_GVTXT:-755}"
+    valid_octal "$M_GVTXT" || { echo "[ERR] invalid octal: $M_GVTXT"; exit 1; }
     read -r -p "chmod /srv/share/${SV_DIR} [671]: " M_SV
     M_SV="${M_SV:-671}"
+    valid_octal "$M_SV" || { echo "[ERR] invalid octal: $M_SV"; exit 1; }
     read -r -p "Recursive -R for /srv/share/${SV_DIR}? [Y/n]: " SV_REC
     SV_REC="${SV_REC:-Y}"
     M_SVTXT=""
     if [[ ! "$SV_REC" =~ ^[Yy]$ ]]; then
         read -r -p "chmod /srv/share/${SV_DIR}/sv.txt (Enter=default): " M_SVTXT
+        if [ -n "$M_SVTXT" ]; then
+            valid_octal "$M_SVTXT" || { echo "[ERR] invalid octal: $M_SVTXT"; exit 1; }
+        fi
     fi
 fi
 
@@ -44,6 +55,7 @@ GUEST_OK="yes"
 if [[ "$DO_SAMBA" =~ ^[Yy]$ ]]; then
     read -r -p "Share name [share]: " SHARE_NAME
     SHARE_NAME="${SHARE_NAME:-share}"
+    [[ "$SHARE_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "[ERR] invalid share name: $SHARE_NAME"; exit 1; }
     read -r -p "Read only? [y/N]: " RO_IN
     [[ "${RO_IN:-N}" =~ ^[Yy]$ ]] && READ_ONLY="yes" || READ_ONLY="no"
     read -r -p "Guest ok? [Y/n]: " GO_IN
@@ -78,8 +90,8 @@ else
     if [[ "$SV_REC" =~ ^[Yy]$ ]]; then
         echo "sudo chmod -R $M_SV /srv/share/${SV_DIR}"
     else
-        echo "sudo chmod $M_SV /srv/share/${SV_DIR}"
         [ -n "$M_SVTXT" ] && echo "sudo chmod $M_SVTXT /srv/share/${SV_DIR}/sv.txt"
+        echo "sudo chmod $M_SV /srv/share/${SV_DIR}"
     fi
 fi
 
@@ -101,13 +113,14 @@ fi
 echo ""
 echo "--- [CHECK - DC01] ---"
 if [ "$MODE" = "1" ]; then
-    echo "getent group gv sv"
+    echo "grep -E '^(gv|sv):' /etc/group"
+    echo "grep -E '^(gv1|gv2|sv1|sv2):' /etc/passwd"
 fi
-echo "ls -ld /srv/share /srv/share/${GV_DIR} /srv/share/${SV_DIR}"
-echo "ls -l /srv/share/${GV_DIR}/gv.txt /srv/share/${SV_DIR}/sv.txt"
+echo "sudo ls -ld /srv/share /srv/share/${GV_DIR} /srv/share/${SV_DIR}"
+echo "sudo ls -l /srv/share/${GV_DIR}/gv.txt /srv/share/${SV_DIR}/sv.txt"
 if [[ "$DO_SAMBA" =~ ^[Yy]$ ]]; then
     echo "systemctl is-active samba-ad-dc"
-    echo "grep -A 7 '^\\[${SHARE_NAME}\\]' /etc/samba/smb.conf"
+    echo "sudo grep -A 7 '^\\[${SHARE_NAME}\\]' /etc/samba/smb.conf"
 
     echo ""
     echo "--- [CLIENT2] ---"
